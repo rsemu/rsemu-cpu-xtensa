@@ -47,7 +47,7 @@
 //! floating-point rows the 2010 manual predates (`MADDN.S`, `DIVN.S`,
 //! `CONST.S` and the divide and square-root helpers).
 
-use core::fmt;
+use ::core::fmt;
 
 /// Which configuration option an encoding needs.
 ///

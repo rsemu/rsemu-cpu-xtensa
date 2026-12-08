@@ -71,7 +71,7 @@ const DATA: u32 = DRAM + 0x1000;
 const DATA2: u32 = DRAM + 0x2000;
 
 /// The ledger, as committed.
-const LEDGER: &str = include_str!("../../../tests/conformance/ledgers/cpu-xtensa.txt");
+const LEDGER: &str = include_str!("../tests/conformance/ledgers/cpu-xtensa.txt");
 
 /// One program of the corpus.
 struct Program {
@@ -731,8 +731,8 @@ fn extern_regs(a: &mut Asm) {
 
 /// The PIE program's two vectors: bytes that saturate both ways when added.
 fn pie_data() -> ([i8; 16], [i8; 16]) {
-    let x = core::array::from_fn(|i| ((i as i32 * 53) % 256 - 128) as i8);
-    let y = core::array::from_fn(|i| ((i as i32 * 97 + 31) % 256 - 128) as i8);
+    let x = ::core::array::from_fn(|i| ((i as i32 * 53) % 256 - 128) as i8);
+    let y = ::core::array::from_fn(|i| ((i as i32 * 97 + 31) % 256 - 128) as i8);
     (x, y)
 }
 
@@ -753,7 +753,7 @@ fn pie_model() -> (u32, [u32; 4], [u32; 4]) {
     };
     let dot: i64 = (0..8).map(|i| half(&x, i) * half(&y, i)).sum();
     let bytes = |f: &dyn Fn(usize) -> i64| -> [u32; 4] {
-        core::array::from_fn(|w| {
+        ::core::array::from_fn(|w| {
             (0..4).fold(0, |acc, k| {
                 acc | (u32::from(f(4 * w + k).clamp(-128, 127) as i8 as u8) << (8 * k))
             })

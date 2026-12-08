@@ -41,7 +41,7 @@
 //! firmware probes for an option.
 //!
 //! ```
-//! use rsemu::cpu::xtensa::Config;
+//! use rsemu_cpu_xtensa::Config;
 //!
 //! assert!(Config::ESP32.options.fp);
 //! assert!(Config::ESP32.options.mac16);
@@ -53,8 +53,8 @@
 //!
 //! ```
 //! use std::sync::Arc;
-//! use rsemu::core::space::{AddressSpace, RamStore, Region};
-//! use rsemu::cpu::xtensa::{Config, Cpu};
+//! use rsemu_core::space::{AddressSpace, RamStore, Region};
+//! use rsemu_cpu_xtensa::{Config, Cpu};
 //!
 //! // `movi a2, 42` at 0x4000_0400, the ESP32's reset vector.
 //! let ram = Arc::new(RamStore::new(0x1000));
@@ -117,6 +117,36 @@
 //!
 //! No emulator source of any licence, and no GPL toolchain source, was opened
 //! for any part of this core.
+
+#![cfg(feature = "cpu-xtensa")]
+#![cfg_attr(not(feature = "std"), no_std)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
+
+extern crate alloc;
+
+// Path-preserving imports (rsemu docs/split/design.md §1.1). The code here
+// moved out of the rsemu monolith and still names `crate::core::…`,
+// `crate::dev::…` and so on; these resolve those paths to the crates that
+// hold them now. Transitional: the paths can be rewritten to the direct form
+// at leisure.
+#[allow(unused_imports)]
+use rsemu_core as core;
+#[allow(unused_imports)]
+use rsemu_core::host;
+#[allow(unused_imports)]
+use rsemu_core::machine;
+#[cfg(feature = "rsemu-float")]
+#[allow(unused_imports)]
+use rsemu_float as float;
+#[allow(unused_imports)]
+pub(crate) mod cpu {
+    pub(crate) use crate as xtensa;
+}
+#[allow(unused_imports)]
+pub(crate) mod dev {
+    pub(crate) use rsemu_core::dev::*;
+    pub(crate) use rsemu_core::dt::fdt;
+}
 
 pub mod disasm;
 mod exec;
@@ -1552,7 +1582,7 @@ impl Device for Cpu {
         match which {
             ExportId::RESET_ADDRESS => Some(Export::Cell(Arc::clone(&self.reset_address))),
             ExportId::NATIVE_CODE => Some(Export::Opaque(
-                Arc::clone(&self.native) as Arc<dyn core::any::Any + Send + Sync>
+                Arc::clone(&self.native) as Arc<dyn ::core::any::Any + Send + Sync>
             )),
             _ => None,
         }
@@ -1970,7 +2000,7 @@ pub const NO_RESET_ADDRESS: u64 = u64::MAX;
 /// [`isa::TABLE`] so it cannot drift from what the interpreter implements.
 #[must_use]
 pub fn describe_isa() -> String {
-    use core::fmt::Write as _;
+    use ::core::fmt::Write as _;
     let mut out = String::new();
     for insn in isa::TABLE {
         let _ = writeln!(

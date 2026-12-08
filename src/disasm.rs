@@ -8,10 +8,10 @@
 //! spelling follows the manual's assembler syntax (chapter 6, "Assembler
 //! Syntax") so a listing can be fed back to an assembler.
 
+use ::core::fmt;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::fmt;
 
 use super::isa::{self, AR_NAMES, Fmt};
 

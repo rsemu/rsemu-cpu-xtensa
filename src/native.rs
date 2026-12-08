@@ -29,8 +29,8 @@
 //! have been and jumps to the return address, which is exactly what the
 //! callee's `RETW` would have left.
 
+use ::core::fmt;
 use alloc::sync::Arc;
-use core::fmt;
 
 use super::exec::Exec;
 use crate::core::space::{AddressSpace, MemAttrs};

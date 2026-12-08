@@ -413,7 +413,7 @@ pub(super) fn execute(ex: &mut Exec<'_>, insn: &Insn, w: u32) -> Result<Flow, Tr
         Op::UnS | Op::OeqS | Op::UeqS | Op::OltS | Op::UltS | Op::OleS | Op::UleS => {
             let unordered = is_nan(fs) || is_nan(ft);
             let ord = float::compare::<B32>(u64::from(fs), u64::from(ft));
-            use core::cmp::Ordering::{Equal, Less};
+            use ::core::cmp::Ordering::{Equal, Less};
             let v = match insn.op {
                 Op::UnS => unordered,
                 Op::OeqS => ord == Some(Equal),
