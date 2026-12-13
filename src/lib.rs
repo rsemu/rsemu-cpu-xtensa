@@ -1,5 +1,8 @@
 //! Xtensa — a Cadence/Tensilica Xtensa LX6/LX7 interpreter in the ESP32 and
 //! ESP32-S3 configurations.
+
+// Keep the summary when this component is disabled. The links below need its API.
+#![cfg(feature = "cpu-xtensa")]
 //!
 //! The core ISA in its 24- and 16-bit encodings; the windowed register file
 //! (64 physical registers, `WindowBase`/`WindowStart`, `CALL4/8/12`,
@@ -118,7 +121,6 @@
 //! No emulator source of any licence, and no GPL toolchain source, was opened
 //! for any part of this core.
 
-#![cfg(feature = "cpu-xtensa")]
 #![cfg_attr(not(feature = "std"), no_std)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
