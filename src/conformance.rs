@@ -10,7 +10,7 @@
 //! instructions' expected behaviour is the *ISA Reference Manual*'s, and each
 //! program checks its own results: the values it compares against are either
 //! worked out from the manual and written down, or computed on the host by
-//! an independent model (`crate::float` for the floating-point ones, plain
+//! an independent model (`rsemu_float` for the floating-point ones, plain
 //! Rust integer arithmetic for the rest). The one exception to hand
 //! encoding is `s3/pie-vectors`, whose vector instructions are words the GNU
 //! assembler produced (run once, as a tool, off the build hosts) and are
@@ -35,7 +35,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::float::{self, B32};
+use rsemu_float::B32;
 
 use super::asm::Asm;
 use super::fpu::{DEFAULT_NAN, ENV};
@@ -543,7 +543,7 @@ fn mac16_dot_product(a: &mut Asm) {
     pass(a);
 }
 
-/// The divide operands, and what `crate::float` says each quotient is.
+/// The divide operands, and what `rsemu_float` says each quotient is.
 fn divide_cases() -> Vec<(u32, u32, u32)> {
     let pairs: &[(u32, u32)] = &[
         (0x3f80_0000, 0x4040_0000), // 1 / 3
@@ -558,7 +558,7 @@ fn divide_cases() -> Vec<(u32, u32, u32)> {
     pairs
         .iter()
         .map(|&(x, y)| {
-            let (q, _) = float::div::<B32>(u64::from(x), u64::from(y), ENV);
+            let (q, _) = rsemu_float::div::<B32>(u64::from(x), u64::from(y), ENV);
             let q = q as u32;
             let q = if q & 0x7fff_ffff > 0x7f80_0000 {
                 DEFAULT_NAN

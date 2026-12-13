@@ -4,12 +4,12 @@
 use alloc::vec::Vec;
 
 use super::*;
-use crate::core::device::Device;
-use crate::core::error::Result;
-use crate::core::state::{MachineShape, Migrations, StateReader, StateWriter};
-use crate::cpu::xtensa::isa::{self, Req};
-use crate::cpu::xtensa::rig::{DRAM, Rig};
-use crate::cpu::xtensa::{CLASS, Config, cause};
+use crate::isa::{self, Req};
+use crate::rig::{DRAM, Rig};
+use crate::{CLASS, Config, cause};
+use rsemu_core::device::Device;
+use rsemu_core::error::Result;
+use rsemu_core::state::{MachineShape, Migrations, StateReader, StateWriter};
 
 /// One word per row, as `xtensa-esp32s3-elf-as` (run as a tool, see the
 /// module documentation) assembled the line beside it: each must decode to
@@ -1364,7 +1364,7 @@ fn mv_qr_copies_with_the_corrected_encoding() {
     assert_eq!(q(&r, 1), 0x1234_5678);
 }
 
-fn save_bytes(cpu: &crate::cpu::xtensa::Cpu) -> Result<Vec<u8>> {
+fn save_bytes(cpu: &crate::Cpu) -> Result<Vec<u8>> {
     let mut shape = MachineShape::new();
     shape.add_device("cpu", CLASS.name)?;
     let mut w = StateWriter::new(shape);

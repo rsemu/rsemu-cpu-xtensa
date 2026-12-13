@@ -6,7 +6,7 @@ pub(crate) fn divide(a: u32, b: u32, rm: u32) -> (u32, u32) {
     let e = env(rm);
     let mut fsr = 0u32;
     let maddn = |acc: u32, x: u32, y: u32| {
-        float::fma::<B32>(u64::from(x), u64::from(y), u64::from(acc), ENV).0 as u32
+        rsemu_float::fma::<B32>(u64::from(x), u64::from(y), u64::from(acc), ENV).0 as u32
     };
     let y0 = recip(narrow(b).0).0;
     let bn = narrow(b).0 ^ SIGN;
@@ -56,7 +56,7 @@ const MODES: [Round; 4] = [
 ];
 
 fn reference_div(a: u32, b: u32, rm: u32) -> (u32, u32) {
-    let (v, f) = float::div::<B32>(u64::from(a), u64::from(b), env(rm));
+    let (v, f) = rsemu_float::div::<B32>(u64::from(a), u64::from(b), env(rm));
     let v = if is_nan(v as u32) {
         DEFAULT_NAN
     } else {
@@ -125,7 +125,7 @@ pub(crate) fn square_root(a: u32, rm: u32) -> (u32, u32) {
     let e = env(rm);
     let mut fsr = 0u32;
     let maddn = |acc: u32, x: u32, y: u32| {
-        float::fma::<B32>(u64::from(x), u64::from(y), u64::from(acc), ENV).0 as u32
+        rsemu_float::fma::<B32>(u64::from(x), u64::from(y), u64::from(acc), ENV).0 as u32
     };
     let addexp = |fr: u32, fs: u32| {
         let sign = (fr ^ fs) & SIGN;
@@ -179,7 +179,7 @@ fn the_published_square_root_sequence_is_correctly_rounded_in_every_mode() {
     for rm in 0..4u32 {
         for &a in &ops {
             let got = square_root(a, rm);
-            let (v, f) = float::sqrt::<B32>(u64::from(a), env(rm));
+            let (v, f) = rsemu_float::sqrt::<B32>(u64::from(a), env(rm));
             let v = if is_nan(v as u32) {
                 DEFAULT_NAN
             } else {

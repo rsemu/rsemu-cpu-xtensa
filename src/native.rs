@@ -4,7 +4,7 @@
 //! A board that models a ROM's *behaviour* rather than running its bytes
 //! fills the ROM with zeros, which decode as `ILL`, and installs a
 //! [`Native`] handler on the core through its [`NativeSlot`]
-//! ([`ExportId::NATIVE_CODE`](crate::core::device::ExportId::NATIVE_CODE)).
+//! ([`ExportId::NATIVE_CODE`](rsemu_core::device::ExportId::NATIVE_CODE)).
 //! When the core raises `IllegalInstructionCause` at an address the handler
 //! [covers](Native::covers), it asks the handler first; the handler reads the
 //! arguments of the call that brought the core there, does the work, and
@@ -33,9 +33,9 @@ use ::core::fmt;
 use alloc::sync::Arc;
 
 use super::exec::Exec;
-use crate::core::space::{AddressSpace, MemAttrs};
-use crate::core::sync::{LockRank, Mutex};
-use crate::core::value::Width;
+use rsemu_core::space::{AddressSpace, MemAttrs};
+use rsemu_core::sync::{LockRank, Mutex};
+use rsemu_core::value::Width;
 
 /// A board's native stand-in for code at fixed addresses.
 pub trait Native: Send + Sync + fmt::Debug {
@@ -61,7 +61,7 @@ pub enum Outcome {
 
 /// Where a board installs its [`Native`] handler on one core; published by
 /// the core as
-/// [`ExportId::NATIVE_CODE`](crate::core::device::ExportId::NATIVE_CODE).
+/// [`ExportId::NATIVE_CODE`](rsemu_core::device::ExportId::NATIVE_CODE).
 ///
 /// Configuration, not architectural state: it is in no snapshot, and a reset
 /// keeps it.

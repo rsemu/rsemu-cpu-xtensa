@@ -33,9 +33,9 @@
 //! to the rules they justify. No emulator source of any licence was opened
 //! for any part of this core.
 
-use crate::core::exec::{Access as ExitAccess, Exit, ExitMask, ExitReason};
-use crate::core::space::{AccessCache, AccessPurpose, AddressSpace, MemAttrs};
-use crate::core::value::Width;
+use rsemu_core::exec::{Access as ExitAccess, Exit, ExitMask, ExitReason};
+use rsemu_core::space::{AccessCache, AccessPurpose, AddressSpace, MemAttrs};
+use rsemu_core::value::Width;
 
 use super::fpu;
 use super::isa::{self, Insn, Op};

@@ -1,7 +1,7 @@
-//! The Floating-Point Coprocessor Option: single precision on `crate::float`.
+//! The Floating-Point Coprocessor Option: single precision on `rsemu_float`.
 //!
 //! Guest arithmetic never touches a host float (`ROADMAP.md` §9.1): every
-//! operation below is `crate::float`'s integer implementation of IEEE
+//! operation below is `rsemu_float`'s integer implementation of IEEE
 //! 754-2019, rounded once, with the sticky flags it reports or-ed into
 //! `FSR`.
 //!
@@ -64,18 +64,18 @@
 //!   of the two adjusted exponents — every value the sequences feed it has
 //!   an unadjusted exponent in `124..=131` — and computes
 //!   `(fr + fs * ft) * 2^D` exactly, rounding once to binary32's range and
-//!   grid with `FCR.RM` (`crate::float::x87::fma_to`).
+//!   grid with `FCR.RM` (`rsemu_float::x87::fma_to`).
 //!
 //! Intermediate registers therefore hold values that differ from an
 //! ESP32's in the low bits of the first approximations and in the encoding
 //! of the adjustment; the end of each sequence does not. Tests run both
-//! published sequences against `crate::float`'s own `div` and `sqrt` across
+//! published sequences against `rsemu_float`'s own `div` and `sqrt` across
 //! ordinary, subnormal, overflowing and special operands in every rounding
 //! mode.
 
-use crate::float::{
-    self, B32, B64, Category, Env, Flags, InputSubnormal, IntOverflow, MinMax, Nan, Propagate,
-    Round, Tininess,
+use rsemu_float::{
+    B32, B64, Category, Env, Flags, InputSubnormal, IntOverflow, MinMax, Nan, Propagate, Round,
+    Tininess,
 };
 
 use super::exec::{Exec, Flow, Trap, cause};
@@ -138,7 +138,7 @@ fn is_nan(x: u32) -> bool {
 }
 
 fn is_snan(x: u32) -> bool {
-    float::classify::<B32>(u64::from(x)) == Category::SignalingNan
+    rsemu_float::classify::<B32>(u64::from(x)) == Category::SignalingNan
 }
 
 /// Exponent field.
@@ -281,11 +281,12 @@ fn divn(fr: u32, fs: u32, ft: u32, env: Env) -> (u32, Flags) {
         _ => {}
     }
     let d = i64::from(v as i32 - code::BIAS);
-    let wide = |x: u32| float::x87::from_binary::<B32>(u64::from(x), env).0;
-    let qd = float::x87::scale(wide(q), d, env).0;
-    let yd = float::x87::scale(wide(y), d, env).0;
-    let (out, f) = float::x87::fma_to(wide(fs), yd, qd, <B32 as float::Format>::SPEC, env);
-    let (bits, _) = float::x87::to_binary::<B32>(out, env);
+    let wide = |x: u32| rsemu_float::x87::from_binary::<B32>(u64::from(x), env).0;
+    let qd = rsemu_float::x87::scale(wide(q), d, env).0;
+    let yd = rsemu_float::x87::scale(wide(y), d, env).0;
+    let (out, f) =
+        rsemu_float::x87::fma_to(wide(fs), yd, qd, <B32 as rsemu_float::Format>::SPEC, env);
+    let (bits, _) = rsemu_float::x87::to_binary::<B32>(out, env);
     let f = Flags(f.0 & (Flags::OVERFLOW.0 | Flags::UNDERFLOW.0 | Flags::INEXACT.0));
     (bits as u32, f)
 }
@@ -293,16 +294,16 @@ fn divn(fr: u32, fs: u32, ft: u32, env: Env) -> (u32, Flags) {
 /// A correctly rounded `1 / x` at nearest, for the first-approximation
 /// helpers.
 fn recip(x: u32) -> (u32, Flags) {
-    let (v, f) = float::div::<B32>(u64::from(ONE), u64::from(x), ENV);
+    let (v, f) = rsemu_float::div::<B32>(u64::from(ONE), u64::from(x), ENV);
     (v as u32, f)
 }
 
 /// `1 / sqrt(x)`, through binary64 and rounded to binary32 at nearest.
 fn rsqrt(x: u32) -> (u32, Flags) {
-    let (wide, f0) = float::convert::<B32, B64>(u64::from(x), ENV);
-    let (root, f1) = float::sqrt::<B64>(wide, ENV);
-    let (inv, f2) = float::div::<B64>(0x3ff0_0000_0000_0000, root, ENV);
-    let (v, f3) = float::convert::<B64, B32>(inv, ENV);
+    let (wide, f0) = rsemu_float::convert::<B32, B64>(u64::from(x), ENV);
+    let (root, f1) = rsemu_float::sqrt::<B64>(wide, ENV);
+    let (inv, f2) = rsemu_float::div::<B64>(0x3ff0_0000_0000_0000, root, ENV);
+    let (v, f3) = rsemu_float::convert::<B64, B32>(inv, ENV);
     (v as u32, f0 | f1 | f2 | f3)
 }
 
@@ -320,9 +321,9 @@ pub(super) fn execute(ex: &mut Exec<'_>, insn: &Insn, w: u32) -> Result<Flow, Tr
         Op::AddS | Op::SubS | Op::MulS => {
             let (a, b) = (u64::from(fs), u64::from(ft));
             let (v, f) = match insn.op {
-                Op::AddS => float::add::<B32>(a, b, e),
-                Op::SubS => float::sub::<B32>(a, b, e),
-                _ => float::mul::<B32>(a, b, e),
+                Op::AddS => rsemu_float::add::<B32>(a, b, e),
+                Op::SubS => rsemu_float::sub::<B32>(a, b, e),
+                _ => rsemu_float::mul::<B32>(a, b, e),
             };
             ex.st.fr[r as usize] = v as u32;
             flags = f;
@@ -332,7 +333,7 @@ pub(super) fn execute(ex: &mut Exec<'_>, insn: &Insn, w: u32) -> Result<Flow, Tr
             // the product, which is the same as negating `fs`.
             let a = if insn.op == Op::MsubS { fs ^ SIGN } else { fs };
             let env = if insn.op == Op::MaddnS { ENV } else { e };
-            let (v, f) = float::fma::<B32>(u64::from(a), u64::from(ft), u64::from(fr), env);
+            let (v, f) = rsemu_float::fma::<B32>(u64::from(a), u64::from(ft), u64::from(fr), env);
             ex.st.fr[r as usize] = v as u32;
             if insn.op != Op::MaddnS {
                 flags = f;
@@ -355,10 +356,10 @@ pub(super) fn execute(ex: &mut Exec<'_>, insn: &Insn, w: u32) -> Result<Flow, Tr
             let env = ENV.round(round);
             let unsigned = insn.op == Op::UtruncS && (fs & SIGN == 0 || is_nan(fs));
             let (v, f) = if unsigned {
-                let (v, f) = float::to_unsigned_fixed::<B32>(u64::from(fs), 32, t, env);
+                let (v, f) = rsemu_float::to_unsigned_fixed::<B32>(u64::from(fs), 32, t, env);
                 (v as u32, f)
             } else {
-                let (v, f) = float::to_signed_fixed::<B32>(u64::from(fs), 32, t, env);
+                let (v, f) = rsemu_float::to_signed_fixed::<B32>(u64::from(fs), 32, t, env);
                 (v as u32, f)
             };
             ex.st.set_a(r, v);
@@ -367,9 +368,9 @@ pub(super) fn execute(ex: &mut Exec<'_>, insn: &Insn, w: u32) -> Result<Flow, Tr
         Op::FloatS | Op::UfloatS => {
             let x = ex.st.a(s);
             let (v, f) = if insn.op == Op::FloatS {
-                float::from_signed_fixed::<B32>(i64::from(x as i32), 32, t, e)
+                rsemu_float::from_signed_fixed::<B32>(i64::from(x as i32), 32, t, e)
             } else {
-                float::from_unsigned_fixed::<B32>(u64::from(x), 32, t, e)
+                rsemu_float::from_unsigned_fixed::<B32>(u64::from(x), 32, t, e)
             };
             ex.st.fr[r as usize] = v as u32;
             flags = f;
@@ -412,7 +413,7 @@ pub(super) fn execute(ex: &mut Exec<'_>, insn: &Insn, w: u32) -> Result<Flow, Tr
         // -- comparisons -------------------------------------------------
         Op::UnS | Op::OeqS | Op::UeqS | Op::OltS | Op::UltS | Op::OleS | Op::UleS => {
             let unordered = is_nan(fs) || is_nan(ft);
-            let ord = float::compare::<B32>(u64::from(fs), u64::from(ft));
+            let ord = rsemu_float::compare::<B32>(u64::from(fs), u64::from(ft));
             use ::core::cmp::Ordering::{Equal, Less};
             let v = match insn.op {
                 Op::UnS => unordered,

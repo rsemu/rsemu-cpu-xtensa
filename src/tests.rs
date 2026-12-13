@@ -9,10 +9,10 @@
 
 use alloc::vec::Vec;
 
-use crate::core::device::{Device, ResetKind};
-use crate::core::error::Result;
-use crate::core::exec::{ExitMask, ExitReason, ExitingCore};
-use crate::core::state::{MachineShape, Migrations, StateReader, StateWriter};
+use rsemu_core::device::{Device, ResetKind};
+use rsemu_core::error::Result;
+use rsemu_core::exec::{ExitMask, ExitReason, ExitingCore};
+use rsemu_core::state::{MachineShape, Migrations, StateReader, StateWriter};
 
 use super::asm::Asm;
 use super::isa::{self, Op};
@@ -1506,13 +1506,13 @@ fn the_s3_has_coprocessor_3_and_not_the_esp32s_double_precision_registers() {
 
 #[test]
 fn from_props_picks_the_variant_and_prid() {
-    let props = crate::core::props::Props::new()
+    let props = rsemu_core::props::Props::new()
         .with("variant", "esp32s3")
         .with("prid", 0xabab_u64);
     let cpu = Cpu::from_props(&props).unwrap();
     assert_eq!(cpu.config().release, super::Release::Lx7);
     assert_eq!(cpu.sr(PRID), Some(0xabab));
-    let bad = crate::core::props::Props::new().with("variant", "esp8266");
+    let bad = rsemu_core::props::Props::new().with("variant", "esp8266");
     assert!(Cpu::from_props(&bad).is_err());
 }
 
@@ -1670,8 +1670,8 @@ fn a_held_processor_executes_nothing_and_its_count_stands_still() {
 
 #[test]
 fn a_reset_address_from_the_board_replaces_the_vector() {
-    use crate::core::device::{Export, ExportId};
-    use crate::core::sync::Ordering;
+    use rsemu_core::device::{Export, ExportId};
+    use rsemu_core::sync::Ordering;
 
     let r = Rig::esp32();
     r.asm_at(IRAM + 0x800, |a| a.movi(2, 42));

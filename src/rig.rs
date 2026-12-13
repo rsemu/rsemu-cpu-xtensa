@@ -6,7 +6,7 @@
 
 use alloc::sync::Arc;
 
-use crate::core::space::{AddressSpace, RamStore, Region};
+use rsemu_core::space::{AddressSpace, RamStore, Region};
 
 use super::asm::Asm;
 use super::{Config, Cpu};

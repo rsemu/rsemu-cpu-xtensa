@@ -9,7 +9,7 @@
 //! and `VECBASE`; `CCOUNT` with three `CCOMPARE` timers; `MUL16`, `MUL32`,
 //! `MUL32_HIGH`, `DIV32`, `NSA`, `MIN`/`MAX`, `SEXT`, `CLAMPS`; MAC16;
 //! the Boolean registers; the single-precision floating-point coprocessor
-//! with its divide and square-root helpers, on `crate::float` (no host
+//! with its divide and square-root helpers, on `rsemu_float` (no host
 //! floats); `CPENABLE` and the coprocessor-disabled exceptions; `S32C1I`,
 //! `L32AI`/`S32RI`, `THREADPTR`, `PRID`, `MISC0..3`; and the region
 //! protection the ESP32's startup code programs. This is the interpreter half
@@ -127,30 +127,6 @@ extern crate alloc;
 /// Package version of this crate, for recording the build alongside a snapshot.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-// Path-preserving imports (rsemu docs/split/design.md §1.1). The code here
-// moved out of the rsemu monolith and still names `crate::core::…`,
-// `crate::dev::…` and so on; these resolve those paths to the crates that
-// hold them now. Transitional: the paths can be rewritten to the direct form
-// at leisure.
-#[allow(unused_imports)]
-use rsemu_core as core;
-#[allow(unused_imports)]
-use rsemu_core::host;
-#[allow(unused_imports)]
-use rsemu_core::machine;
-#[cfg(feature = "rsemu-float")]
-#[allow(unused_imports)]
-use rsemu_float as float;
-#[allow(unused_imports)]
-pub(crate) mod cpu {
-    pub(crate) use crate as xtensa;
-}
-#[allow(unused_imports)]
-pub(crate) mod dev {
-    pub(crate) use rsemu_core::dev::*;
-    pub(crate) use rsemu_core::dt::fdt;
-}
-
 pub mod disasm;
 mod exec;
 mod fpu;
@@ -175,19 +151,19 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use crate::core::device::{
+use rsemu_core::device::{
     Device, DeviceClass, Export, ExportId, Initiator, PropertySpec, RealizeCtx, ResetKind, SinkPin,
 };
-use crate::core::error::{Error, Result};
-use crate::core::exec::{Exit, ExitMask, ExitingCore, Run};
-use crate::core::props::{Props, ValueKind};
-use crate::core::registry::Registry;
-use crate::core::sched::{Budget, Consumed};
-use crate::core::space::{AccessCache, AddressSpace, MemAttrs, RequesterId};
-use crate::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use crate::core::sync::{self, AtomicBool, AtomicU32, AtomicU64, LockRank, Ordering};
-use crate::core::value::Width;
-use crate::core::wire::{FanIn, Level, Resolve, WireId, WireSink};
+use rsemu_core::error::{Error, Result};
+use rsemu_core::exec::{Exit, ExitMask, ExitingCore, Run};
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::registry::Registry;
+use rsemu_core::sched::{Budget, Consumed};
+use rsemu_core::space::{AccessCache, AddressSpace, MemAttrs, RequesterId};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{self, AtomicBool, AtomicU32, AtomicU64, LockRank, Ordering};
+use rsemu_core::value::Width;
+use rsemu_core::wire::{FanIn, Level, Resolve, WireId, WireSink};
 
 use exec::{Exec, State, trace_code};
 use isa::Req;
@@ -694,7 +670,7 @@ pub struct Lines {
     edges: AtomicU32,
     reset: AtomicBool,
     hold: AtomicBool,
-    exceptions: crate::core::trace::Exceptions,
+    exceptions: rsemu_core::trace::Exceptions,
     /// Whether the processor asked the scheduler to couple it
     /// ([`Cpu::set_interleave`]); one relaxed load on every input write
     /// when it did not.
@@ -714,7 +690,7 @@ pub struct Lines {
 /// raise and a drop inside the hold cancel out as on the wire.
 #[derive(Debug, Default)]
 struct Gate {
-    cursor: Option<crate::core::sched::TickCursor>,
+    cursor: Option<rsemu_core::sched::TickCursor>,
     held: Option<Held>,
 }
 
@@ -734,7 +710,7 @@ impl Default for Lines {
             edges: AtomicU32::new(0),
             reset: AtomicBool::new(false),
             hold: AtomicBool::new(false),
-            exceptions: crate::core::trace::Exceptions::new(trace_code::WIDTH),
+            exceptions: rsemu_core::trace::Exceptions::new(trace_code::WIDTH),
             coupled: AtomicBool::new(false),
             gate: sync::Mutex::with_rank(LockRank::LEAF, Gate::default()),
             wakes: AtomicU32::new(0),
@@ -744,7 +720,7 @@ impl Default for Lines {
 
 impl Lines {
     /// Couple these inputs to the scheduler through `cursor`.
-    fn couple(&self, cursor: &crate::core::sched::TickCursor) {
+    fn couple(&self, cursor: &rsemu_core::sched::TickCursor) {
         self.gate.lock().cursor = Some(cursor.clone());
         self.coupled.store(true, Ordering::Relaxed);
     }
@@ -879,7 +855,7 @@ impl Lines {
 
     /// Every exception taken so far: `EXCCAUSE` values by name, interrupts
     /// as `int.l<n>`, window exceptions and debug exceptions by kind.
-    fn exception_report(&self) -> Vec<crate::core::trace::ExceptionCount> {
+    fn exception_report(&self) -> Vec<rsemu_core::trace::ExceptionCount> {
         self.exceptions.report(|code| {
             if (trace_code::INTERRUPT..trace_code::INTERRUPT + 8).contains(&code) {
                 return (
@@ -923,12 +899,12 @@ struct Session {
     /// Derived state, emptied whenever the space is replaced.
     cache: AccessCache,
     /// The scheduler's cursor, once attached: what a sleep in a dispatched
-    /// round is paced through ([`crate::core::sched::Peers`]).
-    cursor: Option<crate::core::sched::TickCursor>,
+    /// round is paced through ([`rsemu_core::sched::Peers`]).
+    cursor: Option<rsemu_core::sched::TickCursor>,
 }
 
 /// How often, in instructions, a core with peers says where it has got to
-/// ([`crate::core::sched::TickCursor::progress`]).
+/// ([`rsemu_core::sched::TickCursor::progress`]).
 const PROGRESS_EVERY: u32 = 64;
 
 /// One Xtensa processor.
@@ -1063,7 +1039,7 @@ impl Cpu {
     }
 
     /// Keep the scheduler's cursor and, if this core is coupled, couple it.
-    pub fn attach_cursor(&self, cursor: &crate::core::sched::TickCursor) {
+    pub fn attach_cursor(&self, cursor: &rsemu_core::sched::TickCursor) {
         self.session.lock().cursor = Some(cursor.clone());
         // A sleep in a dispatched round keeps no further ahead than the other
         // core awake (`Cpu::advance`, `core::sched::Peers`).
@@ -1293,7 +1269,7 @@ impl Cpu {
     ///
     /// `pace` is a scheduler budget's: where in its domain the core stands
     /// as the allowance begins, for a core with peers in a dispatched round
-    /// ([`crate::core::sched::Peers`]). With peers a sleep keeps no further
+    /// ([`rsemu_core::sched::Peers`]). With peers a sleep keeps no further
     /// ahead than the slowest one awake, and waits for it, rather than
     /// stepping over the rest of the allowance at once.
     fn advance(&self, allowance: u64, single: bool, pace: Option<u64>) -> (u64, Option<Exit>) {
@@ -1503,14 +1479,14 @@ pub static CLASS: DeviceClass = DeviceClass {
 };
 
 /// Register the Xtensa core with a
-/// [`Catalog`](crate::machine::Catalog), under the family key `cpu-xtensa`: its
+/// [`Catalog`](rsemu_core::machine::Catalog), under the family key `cpu-xtensa`: its
 /// classes, bindings, schemas and snapshot migrations (`docs/split/design.md`
 /// §2.1). A second call is a no-op.
 ///
 /// # Errors
 ///
 /// If another family already claimed one of the classes or migration steps.
-pub fn register(c: &mut crate::machine::Catalog) -> crate::core::Result<()> {
+pub fn register(c: &mut rsemu_core::machine::Catalog) -> rsemu_core::Result<()> {
     c.versioned_family("cpu-xtensa", crate::VERSION, |c| {
         c.add_classes(register_classes, bind, [schema()])
     })
@@ -1573,11 +1549,11 @@ impl Device for Cpu {
         self.parked()
     }
 
-    fn attach_cursor(&self, cursor: crate::core::sched::TickCursor) {
+    fn attach_cursor(&self, cursor: rsemu_core::sched::TickCursor) {
         Cpu::attach_cursor(self, &cursor);
     }
 
-    fn exceptions(&self) -> Option<Vec<crate::core::trace::ExceptionCount>> {
+    fn exceptions(&self) -> Option<Vec<rsemu_core::trace::ExceptionCount>> {
         Some(self.lines.exception_report())
     }
 
@@ -1856,8 +1832,8 @@ impl Initiator for Cpu {
 }
 
 /// The machine layer's half: where the machine gives the core its space.
-impl crate::machine::Instance for Cpu {
-    fn bind(&self, ctx: &crate::machine::BindCtx<'_>) -> Result<()> {
+impl rsemu_core::machine::Instance for Cpu {
+    fn bind(&self, ctx: &rsemu_core::machine::BindCtx<'_>) -> Result<()> {
         let space = ctx.space().ok_or_else(|| Error::Config {
             at: ctx.path().to_string(),
             message: "an Xtensa core needs an address space to fetch from (`space = mem`)"
@@ -1874,14 +1850,14 @@ impl crate::machine::Instance for Cpu {
 /// # Errors
 ///
 /// If the class name is already bound.
-pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> Result<()> {
     bindings.bind(CLASS.name, |props| Ok(Arc::new(Cpu::from_props(props)?)))
 }
 
 /// What the validator should know about `cpu.xtensa`.
 #[must_use]
-pub fn schema() -> crate::machine::validate::ClassSchema {
-    use crate::machine::validate::{ClassSchema, PortDir, PropSchema};
+pub fn schema() -> rsemu_core::machine::validate::ClassSchema {
+    use rsemu_core::machine::validate::{ClassSchema, PortDir, PropSchema};
     const PORTS: [&str; 32] = [
         "int0", "int1", "int2", "int3", "int4", "int5", "int6", "int7", "int8", "int9", "int10",
         "int11", "int12", "int13", "int14", "int15", "int16", "int17", "int18", "int19", "int20",
