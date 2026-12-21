@@ -246,6 +246,16 @@ pub(super) struct State {
 }
 
 impl State {
+    /// Return to the reset state, as the `reset` input does it: everything
+    /// but the count of cycles spent and the cycles owed to the scheduler,
+    /// which are the emulator's accounts rather than the processor's.
+    pub(super) fn reset(&mut self, cfg: &Config) {
+        let (cycles, debt) = (self.cycles, self.debt);
+        *self = State::new(cfg);
+        self.cycles = cycles;
+        self.debt = debt;
+    }
+
     /// The reset state (*ISA Reference Manual* §3.6 and the per-register
     /// reset values of chapter 5): `PS.INTLEVEL = 15`, `PS.EXCM = 1`,
     /// `WindowBase = 0`, `WindowStart = 1`, `LCOUNT = 0`, every region

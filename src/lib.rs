@@ -820,7 +820,9 @@ impl Lines {
         self.edges.swap(0, Ordering::Relaxed)
     }
 
-    /// Latch a reset request; it takes effect at the next step.
+    /// Latch a reset request. A running processor takes it as the
+    /// instruction it is executing completes, one that is not as its next
+    /// turn begins.
     pub fn request_reset(&self) {
         if self.defer(true, |held| held.reset = true) {
             return;
@@ -829,8 +831,13 @@ impl Lines {
     }
 
     /// Take a latched reset request, if there is one.
+    ///
+    /// A relaxed load first: this is asked after every instruction, the
+    /// answer is nearly always "no", and a `swap` is a locked operation even
+    /// when nothing contends.
+    #[inline]
     pub fn take_reset_request(&self) -> bool {
-        self.reset.swap(false, Ordering::Relaxed)
+        self.reset.load(Ordering::Relaxed) && self.reset.swap(false, Ordering::Relaxed)
     }
 
     /// Hold the processor, or let it go. A held processor executes nothing
@@ -1227,7 +1234,10 @@ impl Cpu {
         self.lines.set_pin(n, asserted);
     }
 
-    /// Request a reset; it happens on the next step.
+    /// Request a reset. It happens before the next instruction: at once if
+    /// the request comes out of the instruction the processor is executing
+    /// (a store to a device that drives its reset input), at the next step
+    /// otherwise.
     pub fn request_reset(&self) {
         self.lines.request_reset();
     }
@@ -1280,10 +1290,7 @@ impl Cpu {
         let native = self.native.get();
         let mut session = self.session.lock();
         if self.lines.take_reset_request() {
-            let (cycles, debt) = (session.state.cycles, session.state.debt);
-            session.state = State::new(&cfg);
-            session.state.cycles = cycles;
-            session.state.debt = debt;
+            session.state.reset(&cfg);
         }
         if self.lines.held() {
             // Parked: time passes, nothing inside the processor moves.
@@ -1334,6 +1341,14 @@ impl Cpu {
                 continue;
             }
             used += ex.step();
+            // A reset the instruction asked for itself — a store to the
+            // register that drives this core's reset input — is taken here,
+            // as the instruction completes: the core executes nothing more
+            // of what it was running, whether or not its turn goes on. The
+            // latch is tested once per instruction, like the edges.
+            if self.lines.take_reset_request() {
+                ex.st.reset(&cfg);
+            }
             if let Some(exit) = ex.take_exit() {
                 return (used, Some(exit));
             }

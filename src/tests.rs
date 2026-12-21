@@ -1694,6 +1694,132 @@ fn a_reset_address_from_the_board_replaces_the_vector() {
     assert_eq!(r.cpu.pc(), 0x4000_0400);
 }
 
+/// A register whose every write asks for the reset of the core it is wired
+/// to, as `RTC_CNTL_OPTIONS0`'s `SW_PROCPU_RST` does on an ESP32.
+#[derive(Debug)]
+struct ResetRegister {
+    lines: alloc::sync::Arc<super::Lines>,
+    writes: rsemu_core::sync::AtomicU32,
+}
+
+impl rsemu_core::space::MemOps for ResetRegister {
+    fn read(
+        &self,
+        _offset: u64,
+        dst: &mut [u8],
+        _attrs: rsemu_core::space::MemAttrs,
+    ) -> rsemu_core::space::MemResult {
+        dst.fill(0);
+        Ok(())
+    }
+
+    fn write(
+        &self,
+        _offset: u64,
+        _src: &[u8],
+        attrs: rsemu_core::space::MemAttrs,
+    ) -> rsemu_core::space::MemResult {
+        if !attrs.debug {
+            self.writes
+                .fetch_add(1, rsemu_core::sync::Ordering::Relaxed);
+            self.lines.request_reset();
+        }
+        Ok(())
+    }
+}
+
+/// A rig with a [`ResetRegister`] at `RESET_REG`, running a program that
+/// writes it and then stores 1 at `AFTER`, the instruction a reset must keep
+/// from executing.
+fn self_resetting() -> (Rig, alloc::sync::Arc<ResetRegister>) {
+    let r = Rig::esp32();
+    let reg = alloc::sync::Arc::new(ResetRegister {
+        lines: r.cpu.lines(),
+        writes: rsemu_core::sync::AtomicU32::new(0),
+    });
+    r.cpu
+        .space()
+        .unwrap()
+        .topology()
+        .map(
+            rsemu_core::space::Region::io("reset-reg", 0x1000, reg.clone()),
+            u64::from(RESET_REG),
+        )
+        .unwrap();
+    r.program(|a| {
+        let start = a.label();
+        a.j(start);
+        a.align(4, 0);
+        let reg = a.mark();
+        a.word(RESET_REG);
+        let after = a.mark();
+        a.word(AFTER);
+        a.bind(start);
+        a.l32r(2, reg);
+        a.l32r(3, after);
+        a.movi(4, 1);
+        a.s32i(4, 2, 0);
+        a.s32i(4, 3, 0);
+        let park = a.mark();
+        a.j(park);
+    });
+    (r, reg)
+}
+
+const RESET_REG: u32 = 0x6000_8000;
+const AFTER: u32 = DRAM + 0x100;
+
+#[test]
+fn a_core_that_resets_itself_executes_nothing_after_the_write() {
+    use rsemu_core::sync::Ordering;
+
+    // In one run: the store after the resetting write never lands, and the
+    // core is back at its reset vector inside the same turn — it reaches the
+    // register again and again.
+    let (r, reg) = self_resetting();
+    r.cpu.run(200);
+    assert_eq!(r.r32(AFTER), 0, "the instruction after the reset ran");
+    assert!(reg.writes.load(Ordering::Relaxed) > 1, "it did not restart");
+
+    // The same inside a scheduler budget, which reports the budget spent.
+    let (r, reg) = self_resetting();
+    assert_eq!(r.cpu.run_budget(200), 200);
+    assert_eq!(r.r32(AFTER), 0);
+    assert!(reg.writes.load(Ordering::Relaxed) > 1);
+
+    // And the reset is where the turn ends, if it ends there: the write is
+    // the fifth instruction.
+    let (r, reg) = self_resetting();
+    r.steps(4);
+    assert_ne!(r.cpu.a(2), 0);
+    let before = r.cpu.cycles();
+    r.steps(1);
+    assert_eq!(reg.writes.load(Ordering::Relaxed), 1);
+    assert_eq!(r.cpu.pc(), 0x4000_0400, "reset as the write completes");
+    assert_eq!(r.cpu.a(2), 0);
+    assert!(r.cpu.cycles() > before, "the cycle count survives a reset");
+    assert_eq!(r.r32(AFTER), 0);
+}
+
+#[test]
+fn a_run_with_a_reset_in_it_is_the_steps_it_is_made_of() {
+    // Taking a reset at the instruction boundary makes a run independent of
+    // where its turns end: one long turn and single steps reach the same
+    // state on the same cycle.
+    let (whole, _) = self_resetting();
+    whole.cpu.run(150);
+    let (stepped, _) = self_resetting();
+    while stepped.cpu.cycles() < whole.cpu.cycles() {
+        stepped.cpu.step();
+    }
+    assert_eq!(stepped.cpu.cycles(), whole.cpu.cycles());
+    assert_eq!(stepped.cpu.pc(), whole.cpu.pc());
+    assert_eq!(
+        save_bytes(&stepped.cpu).unwrap(),
+        save_bytes(&whole.cpu).unwrap()
+    );
+}
+
 #[test]
 fn a_core_asleep_in_waiti_says_how_long_it_is_parked() {
     // CCOMPARE0 (interrupt 6, level 1) 500 cycles on, enabled; WAITI 0.
