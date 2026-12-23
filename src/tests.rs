@@ -1820,6 +1820,167 @@ fn a_run_with_a_reset_in_it_is_the_steps_it_is_made_of() {
     );
 }
 
+/// A register whose low bit drives the hold input of the core it is wired
+/// to, as `RTC_CNTL_SW_CPU_STALL`'s `SW_STALL_PROCPU_C1` does on an ESP32.
+#[derive(Debug)]
+struct StallRegister {
+    lines: alloc::sync::Arc<super::Lines>,
+}
+
+impl rsemu_core::space::MemOps for StallRegister {
+    fn read(
+        &self,
+        _offset: u64,
+        dst: &mut [u8],
+        _attrs: rsemu_core::space::MemAttrs,
+    ) -> rsemu_core::space::MemResult {
+        dst.fill(0);
+        Ok(())
+    }
+
+    fn write(
+        &self,
+        _offset: u64,
+        src: &[u8],
+        attrs: rsemu_core::space::MemAttrs,
+    ) -> rsemu_core::space::MemResult {
+        if !attrs.debug {
+            self.lines.set_hold(src.first().is_some_and(|b| b & 1 != 0));
+        }
+        Ok(())
+    }
+}
+
+/// A rig with a [`StallRegister`] at `RESET_REG`, running a program that
+/// stalls itself through it and then counts at `AFTER` for ever: the count
+/// is how far the core got once it was let go, and zero while it is held.
+fn self_stalling() -> Rig {
+    let r = Rig::esp32();
+    let reg = alloc::sync::Arc::new(StallRegister {
+        lines: r.cpu.lines(),
+    });
+    r.cpu
+        .space()
+        .unwrap()
+        .topology()
+        .map(
+            rsemu_core::space::Region::io("stall-reg", 0x1000, reg),
+            u64::from(RESET_REG),
+        )
+        .unwrap();
+    r.program(|a| {
+        let start = a.label();
+        a.j(start);
+        a.align(4, 0);
+        let reg = a.mark();
+        a.word(RESET_REG);
+        let after = a.mark();
+        a.word(AFTER);
+        a.bind(start);
+        a.l32r(2, reg);
+        a.l32r(3, after);
+        a.movi(4, 1);
+        a.movi(5, 0);
+        a.s32i(4, 2, 0);
+        let count = a.mark();
+        a.addi(5, 5, 1);
+        a.s32i(5, 3, 0);
+        a.j(count);
+    });
+    r
+}
+
+#[test]
+fn a_core_that_stalls_itself_executes_nothing_after_the_write() {
+    // In one run: the store after the stalling write never lands, and the
+    // core stands where the write left it, its count of cycles with it.
+    let r = self_stalling();
+    assert!(r.cpu.run(200) >= 200, "the allowance passes");
+    assert!(r.cpu.lines().held());
+    assert_eq!(r.r32(AFTER), 0, "the instruction after the stall ran");
+    let (pc, cycles) = (r.cpu.pc(), r.cpu.cycles());
+    assert!(cycles < 100, "it was stopped at the write");
+    r.cpu.run(200);
+    assert_eq!((r.cpu.pc(), r.cpu.cycles()), (pc, cycles));
+
+    // The same inside a scheduler budget, which reports the budget spent:
+    // time passes for a stalled core, as for one held from outside.
+    let r = self_stalling();
+    assert_eq!(r.cpu.run_budget(200), 200);
+    assert_eq!(r.r32(AFTER), 0);
+    assert_eq!((r.cpu.pc(), r.cpu.cycles()), (pc, cycles));
+    assert_eq!(r.cpu.run_budget(200), 200);
+    assert_eq!((r.cpu.pc(), r.cpu.cycles()), (pc, cycles));
+
+    // And with an exit armed, which changes nothing about it.
+    let r = self_stalling();
+    let run = r.cpu.run_to_exit_ticks(200);
+    assert_eq!(run.consumed.ticks, 200);
+    assert!(run.exit.is_none());
+    assert_eq!((r.cpu.pc(), r.cpu.cycles()), (pc, cycles));
+
+    // The write is the sixth instruction: single steps stop there too, and
+    // a step of a stalled core is no step.
+    let r = self_stalling();
+    r.steps(6);
+    assert!(r.cpu.lines().held());
+    assert_eq!((r.cpu.pc(), r.cpu.cycles()), (pc, cycles));
+    assert_eq!(r.cpu.step(), 0);
+
+    // Let go, it goes on with the instruction after the write.
+    r.cpu.lines().set_hold(false);
+    r.steps(2);
+    assert_eq!(r.r32(AFTER), 1);
+}
+
+#[test]
+fn a_run_with_a_stall_in_it_is_the_steps_it_is_made_of() {
+    // One long turn and single steps reach the same state on the same cycle.
+    let whole = self_stalling();
+    whole.cpu.run(150);
+    let stepped = self_stalling();
+    stepped.steps(50);
+    assert_eq!(stepped.cpu.cycles(), whole.cpu.cycles());
+    assert_eq!(stepped.cpu.pc(), whole.cpu.pc());
+    assert_eq!(
+        save_bytes(&stepped.cpu).unwrap(),
+        save_bytes(&whole.cpu).unwrap()
+    );
+}
+
+#[test]
+fn a_stall_does_not_depend_on_where_the_turns_end() {
+    // 300 ticks of scheduler time with the stall inside them, the core let
+    // go, and 100 more: however the time is cut into turns, the core is
+    // stalled at the same instruction, the same time has passed for it, and
+    // it owes the scheduler the same — the snapshot, which carries the debt,
+    // is byte for byte the same, before the release and after it.
+    let cut = |turn: u64| {
+        let r = self_stalling();
+        let mut left = 300;
+        while left > 0 {
+            let n = turn.min(left);
+            assert_eq!(r.cpu.run_budget(n), n);
+            left -= n;
+        }
+        let held = save_bytes(&r.cpu).unwrap();
+        assert_eq!(r.r32(AFTER), 0, "turns of {turn}");
+        r.cpu.lines().set_hold(false);
+        let mut left = 100;
+        while left > 0 {
+            let n = turn.min(left);
+            assert_eq!(r.cpu.run_budget(n), n);
+            left -= n;
+        }
+        (held, save_bytes(&r.cpu).unwrap(), r.r32(AFTER))
+    };
+    let whole = cut(300);
+    assert_ne!(whole.2, 0, "let go, it runs");
+    for turn in [1, 2, 3, 5, 7, 16, 50, 100] {
+        assert!(cut(turn) == whole, "turns of {turn}");
+    }
+}
+
 #[test]
 fn a_core_asleep_in_waiti_says_how_long_it_is_parked() {
     // CCOMPARE0 (interrupt 6, level 1) 500 cycles on, enabled; WAITI 0.

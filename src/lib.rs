@@ -844,6 +844,11 @@ impl Lines {
     /// and its `CCOUNT` stands still: its clock is gated, it is stalled, or
     /// it is held in reset — the three ways an ESP32 parks its APP CPU
     /// (`DPORT_APPCPU_CTRL_A..C`, TRM v5.9 §12.3.6).
+    ///
+    /// A running processor is held as the instruction it is executing
+    /// completes — a core that stalls itself through a register executes
+    /// nothing after the store — and one that is not, as its next turn
+    /// begins. Time goes on passing for it either way.
     pub fn set_hold(&self, held: bool) {
         if self.defer(true, |h| h.hold = held) {
             return;
@@ -1353,6 +1358,19 @@ impl Cpu {
                 return (used, Some(exit));
             }
             if single || used >= allowance {
+                break;
+            }
+            // The same for a stall the instruction asked for itself — a
+            // store to the register that drives this core's hold input. It
+            // executes nothing more, and the rest of the allowance passes
+            // with the core stalled, as the whole of each later one will:
+            // what the core has executed and what time has passed for it
+            // are then the same wherever its turns end. One more relaxed
+            // load per instruction, after the reset so that a core put in
+            // reset and held by one write is reset first, as a turn that
+            // begins held does it.
+            if self.lines.held() {
+                used = allowance;
                 break;
             }
             if let Some((_, cursor, base)) = &paced {
