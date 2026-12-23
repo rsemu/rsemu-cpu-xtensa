@@ -10,6 +10,11 @@ rsemu 0.0.29. For the history of this code before 0.1.0, see
 [rsemu's changelog](https://github.com/rsemu/rsemu/blob/master/CHANGELOG.md).
 
 ## [Unreleased]
+## [0.2.5](https://github.com/rsemu/rsemu-cpu-xtensa/compare/v0.2.4...v0.2.5) - 2026-12-23
+
+### Fixed
+
+- *(cpu-xtensa)* stall a core that asks for it as the instruction completes
 ## [0.2.4](https://github.com/rsemu/rsemu-cpu-xtensa/compare/v0.2.3...v0.2.4) - 2026-12-21
 
 ### Fixed
