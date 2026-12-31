@@ -45,6 +45,21 @@ you need.
 
 The rsemu dependencies declared by this crate are `rsemu-float`, `rsemu-core`.
 
+## Pending input at a checkpoint
+
+The CPU saves interrupt levels, rising edges awaiting sampling, a pending
+reset pulse and the hold input. After a restore, a short pulse still reaches
+the next instruction boundary even if the line has already returned low.
+This includes a software reset from the ESP32 RTC controller. Saving leaves
+the original processor's inputs pending. When restoring devices by hand,
+call `Device::after_load` after restoring the input wires, as `Machine::load`
+does. That prevents an already asserted level from causing another pulse.
+
+Version 4 CPU payloads still load. They recorded only the interrupt levels,
+so a pulse pending at the checkpoint cannot be recovered from them. A
+machine restores wired hold levels from its saved nets. Embedders using
+`Lines::set_hold` directly should reapply the hold when loading version 4.
+
 ## Developing
 
 Clone [rsemu-dev](https://github.com/rsemu/rsemu-dev) and run these commands

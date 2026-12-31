@@ -1537,6 +1537,96 @@ fn load_into(cpu: &Cpu, bytes: &[u8]) -> Result<()> {
     let mut cr = chunk.reader();
     cpu.load(&mut cr)?;
     cr.end()?;
+    cpu.after_load();
+    Ok(())
+}
+
+#[test]
+fn a_checkpoint_keeps_an_unsampled_interrupt_pulse_without_consuming_it() -> Result<()> {
+    let original = run(|a| a.nop());
+    original.cpu.set_sr(PS, ps::WOE | 15);
+    original.cpu.set_interrupt(10, true);
+    original.cpu.set_interrupt(10, false);
+    let saved = save_bytes(&original.cpu)?;
+    assert_eq!(save_bytes(&original.cpu)?, saved);
+    let resumed = run(|a| a.nop());
+    load_into(&resumed.cpu, &saved)?;
+    assert_eq!(resumed.cpu.lines().pins(), 0);
+    for r in [&original, &resumed] {
+        r.steps(1);
+        assert_eq!(r.cpu.sr(INTERRUPT).unwrap() & (1 << 10), 1 << 10);
+    }
+    assert_eq!(save_bytes(&original.cpu)?, save_bytes(&resumed.cpu)?);
+    Ok(())
+}
+
+#[test]
+fn a_checkpoint_restores_a_held_core_and_a_pending_reset() -> Result<()> {
+    let make = || {
+        run(|a| {
+            a.movi(2, 7);
+            a.movi(2, 9);
+        })
+    };
+    let original = make();
+    original.steps(1);
+    original.cpu.lines().set_hold(true);
+    original.cpu.request_reset();
+    let resumed = make();
+    load_into(&resumed.cpu, &save_bytes(&original.cpu)?)?;
+    assert!(resumed.cpu.lines().held());
+    assert_eq!(resumed.cpu.parked(), Some(u64::MAX));
+    for r in [&original, &resumed] {
+        r.cpu.lines().set_hold(false);
+        r.steps(1);
+        assert_eq!(r.cpu.a(2), 7, "restarted at the reset vector");
+        r.steps(1);
+        assert_eq!(r.cpu.a(2), 9, "the reset was taken only once");
+    }
+    assert_eq!(save_bytes(&original.cpu)?, save_bytes(&resumed.cpu)?);
+    Ok(())
+}
+
+#[test]
+fn a_checkpoint_clears_stale_pulses_and_rejects_a_short_tail_before_installing_it() -> Result<()> {
+    use rsemu_core::state::ChunkReader;
+    let original = run(|a| a.nop());
+    let bytes = save_bytes(&original.cpu)?;
+    let reader = StateReader::new(&bytes)?;
+    let chunk = reader.load("cpu", CLASS.name, CLASS.version, &Migrations::new())?;
+    let data = chunk.data();
+    let mut legacy = data[..data.len() - 6].to_vec();
+    legacy[..4].copy_from_slice(&4u32.to_le_bytes());
+    for payload in [data, legacy.as_slice()] {
+        let r = run(|a| a.nop());
+        r.cpu.set_interrupt(14, true);
+        r.cpu.set_interrupt(14, false);
+        r.cpu.lines().set_hold(true);
+        r.cpu.request_reset();
+        let before = save_bytes(&r.cpu)?;
+        for i in 1..=6 {
+            assert!(
+                r.cpu
+                    .load(&mut ChunkReader::new(&data[..data.len() - i]))
+                    .is_err()
+            );
+            assert_eq!(save_bytes(&r.cpu)?, before);
+        }
+        let mut saved = ChunkReader::new(payload);
+        r.cpu.load(&mut saved)?;
+        saved.end()?;
+        // Re-announcing the wires can latch another transient before
+        // the inputs settle, including one from an asserted reset pin.
+        r.cpu.request_reset();
+        r.cpu.set_interrupt(14, true);
+        r.cpu.set_interrupt(14, false);
+        r.cpu.after_load();
+        assert_eq!(save_bytes(&r.cpu)?, bytes);
+        assert!(!r.cpu.lines().held());
+        assert!(!r.cpu.lines().take_reset_request());
+        r.steps(1);
+        assert_eq!(r.cpu.pc(), 0x4000_0403, "no stale NMI");
+    }
     Ok(())
 }
 

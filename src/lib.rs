@@ -812,6 +812,11 @@ impl Lines {
         self.pins.store(level, Ordering::Relaxed);
     }
 
+    fn restore_latches(&self, edges: u32, reset: bool) {
+        self.edges.store(edges, Ordering::Relaxed);
+        self.reset.store(reset, Ordering::Relaxed);
+    }
+
     /// Take the rising edges latched since the last call.
     fn take_edges(&self) -> u32 {
         if self.edges.load(Ordering::Relaxed) == 0 {
@@ -954,6 +959,8 @@ struct Pins {
     interrupts: Vec<(u32, Arc<InterruptPin>)>,
     reset: Option<Arc<ResetPin>>,
     hold: Option<Arc<HoldPin>>,
+    /// Reinstall only the pulses after the machine replays wire levels.
+    restored_latches: Option<(u32, bool)>,
 }
 
 impl Cpu {
@@ -1543,7 +1550,7 @@ fn pin_number(port: &str) -> Option<u32> {
 }
 
 /// Snapshot format version of [`Cpu`]'s chunk.
-const SNAPSHOT_VERSION: u32 = 4;
+const SNAPSHOT_VERSION: u32 = 5;
 
 impl Device for Cpu {
     fn class(&self) -> &'static DeviceClass {
@@ -1705,15 +1712,20 @@ impl Device for Cpu {
         w.write_u64(p.ua_state as u64)?;
         w.write_u64((p.ua_state >> 64) as u64)?;
         w.write_u32(p.gpio_out)?;
-        Ok(())
+        // A pulse can end before the next instruction samples it. Neither
+        // the saved interrupt levels nor a board's wire sweep can replay
+        // it. Save at the scheduling boundary without consuming the latches.
+        w.write_u32(self.lines.edges.load(Ordering::Relaxed))?;
+        w.write_bool(self.lines.reset.load(Ordering::Relaxed))?;
+        w.write_bool(self.lines.held())
     }
 
     fn load(&self, r: &mut ChunkReader<'_>) -> Result<()> {
         let cfg = self.effective_config();
         let version = r.read_u32()?;
-        if version != SNAPSHOT_VERSION {
+        if !matches!(version, 4 | SNAPSHOT_VERSION) {
             return Err(Error::Property(alloc::format!(
-                "cpu.xtensa snapshot version {version}, expected {SNAPSHOT_VERSION}"
+                "cpu.xtensa snapshot version {version}, expected 4 or {SNAPSHOT_VERSION}"
             )));
         }
         let mut s = State::new(&cfg);
@@ -1822,9 +1834,30 @@ impl Device for Cpu {
         let hi = r.read_u64()?;
         s.pie.ua_state = u128::from(lo) | (u128::from(hi) << 64);
         s.pie.gpio_out = r.read_u32()? & 0xff;
+        // Version 4 saved only interrupt levels. Clear any pulses left
+        // over from the discarded run. Connected hold drivers reassert
+        // their saved levels when the machine restores its nets.
+        let (edges, reset, hold) = if version == 4 {
+            (0, false, false)
+        } else {
+            (r.read_u32()?, r.read_bool()?, r.read_bool()?)
+        };
         self.session.lock().state = s;
         self.lines.set_all_pins(pins);
+        self.lines.restore_latches(edges, reset);
+        self.lines.hold.store(hold, Ordering::Relaxed);
+        self.pins.lock().restored_latches = Some((edges, reset));
         Ok(())
+    }
+
+    fn after_load(&self) {
+        // Fan-in is reconstructed one wire at a time. A high reset line
+        // announced again, or a transient interrupt during that sweep,
+        // must not request a second reset or manufacture a rising edge.
+        // Keep the final levels, including the hold from the board.
+        if let Some((edges, reset)) = self.pins.lock().restored_latches.take() {
+            self.lines.restore_latches(edges, reset);
+        }
     }
 }
 
