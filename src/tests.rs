@@ -1561,6 +1561,47 @@ fn a_checkpoint_keeps_an_unsampled_interrupt_pulse_without_consuming_it() -> Res
 }
 
 #[test]
+fn diagnostics_preserve_the_fault_context_and_pending_inputs() -> Result<()> {
+    use rsemu_core::Diagnostic;
+    let r = run(|a| {
+        a.movi(2, 0);
+        a.movi(3, 15);
+        a.wdtlb(3, 2);
+        a.l32i(5, 2, 24);
+    });
+    r.parking_vectors();
+    r.steps(3);
+    let c = &r.cpu;
+    let fault_pc = c.pc();
+    r.steps(1);
+    c.lines().set_hold(true);
+    c.request_reset();
+    c.set_interrupt(10, true);
+    c.set_interrupt(10, false);
+    let saved = save_bytes(c)?;
+    let sample = c.diagnostics();
+    for expected in [
+        Diagnostic::new("pc", format_args!("{USER_VEC:#010x}")),
+        Diagnostic::new("sp", format_args!("{:#010x}", c.a(1))),
+        Diagnostic::new("exccause", cause::LOAD_PROHIBITED),
+        Diagnostic::new("excvaddr", "0x00000018"),
+        Diagnostic::new("epc1", format_args!("{fault_pc:#010x}")),
+        Diagnostic::new("held", true),
+        Diagnostic::new("waiting", false),
+        Diagnostic::new("reset_pending", true),
+        Diagnostic::new("cycles", c.cycles()),
+    ] {
+        assert!(
+            sample.contains(&expected),
+            "{expected} missing in {sample:?}"
+        );
+    }
+    assert_eq!(sample, c.diagnostics());
+    assert_eq!(save_bytes(c)?, saved);
+    Ok(())
+}
+
+#[test]
 fn a_checkpoint_restores_a_held_core_and_a_pending_reset() -> Result<()> {
     let make = || {
         run(|a| {

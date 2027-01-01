@@ -45,6 +45,20 @@ you need.
 
 The rsemu dependencies declared by this crate are `rsemu-float`, `rsemu-core`.
 
+## Diagnosing an ESP32 restart
+
+`Device::diagnostics()` samples each core without consuming a pending
+reset or interrupt. Compare `pc` and `sp` (the current window's A1) with
+the firmware map. `held` reports the external hold input, `waiting`
+reports WAITI and `reset_pending` indicates a latched reset request.
+The core also reports `cycles`, `cycle_debt`, `ccount` and `bus_faults`.
+
+For a load exception, check `ps`, `epc1`, `exccause` and `excvaddr`.
+For example, a cause of 28 is LoadProhibited. These are the current
+special register values. They may survive a return from an exception.
+Compare the board's loader attempt count across samples to distinguish
+repeated boots from a core parked at the reset vector.
+
 ## Pending input at a checkpoint
 
 The CPU saves interrupt levels, rising edges awaiting sampling, a pending

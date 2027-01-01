@@ -1553,6 +1553,29 @@ fn pin_number(port: &str) -> Option<u32> {
 const SNAPSHOT_VERSION: u32 = 5;
 
 impl Device for Cpu {
+    fn diagnostics(&self) -> Vec<rsemu_core::Diagnostic> {
+        use rsemu_core::Diagnostic;
+        let session = self.session.lock();
+        let s = &session.state;
+        // Sample the input latches in place. Taking a reset or folding
+        // edges into INTERRUPT here would change the next instruction.
+        alloc::vec![
+            Diagnostic::new("pc", format_args!("{:#010x}", s.pc)),
+            Diagnostic::new("sp", format_args!("{:#010x}", s.a(1))),
+            Diagnostic::new("cycles", s.cycles),
+            Diagnostic::new("cycle_debt", s.debt),
+            Diagnostic::new("ccount", s.ccount),
+            Diagnostic::new("bus_faults", s.faults),
+            Diagnostic::new("waiting", s.waiting),
+            Diagnostic::new("held", self.lines.held()),
+            Diagnostic::new("reset_pending", self.lines.reset.load(Ordering::Relaxed)),
+            Diagnostic::new("ps", format_args!("{:#010x}", s.ps)),
+            Diagnostic::new("epc1", format_args!("{:#010x}", s.epc[1])),
+            Diagnostic::new("exccause", s.exccause),
+            Diagnostic::new("excvaddr", format_args!("{:#010x}", s.excvaddr)),
+        ]
+    }
+
     fn class(&self) -> &'static DeviceClass {
         &CLASS
     }
